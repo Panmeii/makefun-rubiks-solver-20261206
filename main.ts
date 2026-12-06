@@ -14,7 +14,8 @@
 // replayed on a fresh cube built from the input facelets (it must leave the
 // cube solved, in canonical form, at most 22 moves), and after the answer
 // file is written it is read back from disk and replayed again. A failed
-// verification aborts the run instead of writing a wrong answer.
+// verification writes an empty answer for that cube instead of a wrong one,
+// and never takes down the other nine.
 //
 // Deterministic by construction: the search is budgeted by node count, never
 // by the wall clock; no clock, environment or file outside /input and /bot is
@@ -133,8 +134,9 @@ function mapMovesBack(moves, axis) {
 // cube, be in canonical form (no two turns of one face running, which the
 // search already guarantees, checked again here) and fit the length cap.
 // Stage 2 (on disk): the bytes just written are read back, parsed as a move
-// string and replayed once more. Either stage failing aborts the run: a
-// wrong answer is worse than none, and a silent one would score 0 anyway.
+// string and replayed once more. Either stage failing leaves that cube with
+// an empty answer (see answerCube): a wrong answer is worse than none, and
+// one bad cube must never zero the other nine.
 
 function polishMoves(moves) {
   const out = [];
@@ -209,18 +211,29 @@ function solveCube(id, facelets) {
 
 const AXES = [makeAxis('id'), makeAxis('x'), makeAxis('z')];
 
-function main() {
-  initTables();
-  for (const id of readdirSync(INPUT).sort()) {
+// One cube, isolated: a cube that cannot be answered (bad input, no
+// solution found, a verification failure) still gets an answer file -- an
+// empty move string, worth 0 for that cube -- instead of aborting the other
+// nine. The failure is reported on stderr so it stays visible in the run log.
+function answerCube(id) {
+  const dir = join(OUTPUT, id);
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, 'solution.txt');
+  try {
     const facelets = readFileSync(join(INPUT, id, 'cube.txt'), 'utf8').trim();
     const moves = polishMoves(solveCube(id, facelets));
     const text = verifyMoves(facelets, moves, id);
-    const dir = join(OUTPUT, id);
-    mkdirSync(dir, { recursive: true });
-    const path = join(dir, 'solution.txt');
     writeFileSync(path, text + '\n');
     verifyWrittenFile(path, facelets, id);
+  } catch (error) {
+    console.error(`${error.message}; writing an empty answer`);
+    writeFileSync(path, '\n');
   }
+}
+
+function main() {
+  initTables();
+  for (const id of readdirSync(INPUT).sort()) answerCube(id);
 }
 
 main();
